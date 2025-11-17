@@ -1,48 +1,91 @@
 import { Router } from 'express';
+import agentController from '../controllers/agent.controller';
 import { authenticate, authorize, optionalAuth } from '../../middleware/auth.middleware';
+import { chatLimiter } from '../../middleware/rateLimiter';
 
 const router = Router();
 
 /**
- * Agent marketplace and builder routes
+ * @route   GET /api/v1/agents
+ * @desc    List all agents (marketplace)
+ * @access  Public
  */
+router.get('/', optionalAuth, agentController.listAgents);
 
-// Public routes
-router.get('/', optionalAuth, async (req, res) => {
-  res.json({ message: 'List all agents in marketplace - TODO' });
-});
+/**
+ * @route   GET /api/v1/agents/:identifier
+ * @desc    Get agent details by ID or slug
+ * @access  Public
+ */
+router.get('/:identifier', optionalAuth, agentController.getAgent);
 
-router.get('/:agentId', optionalAuth, async (req, res) => {
-  res.json({ message: 'Get agent details - TODO' });
-});
+/**
+ * @route   GET /api/v1/agents/:agentId/reviews
+ * @desc    Get agent reviews
+ * @access  Public
+ */
+router.get('/:agentId/reviews', agentController.getReviews);
 
-router.get('/:agentId/reviews', async (req, res) => {
-  res.json({ message: 'Get agent reviews - TODO' });
-});
+/**
+ * @route   POST /api/v1/agents
+ * @desc    Create a new agent
+ * @access  Private - BUILDER/ADMIN
+ */
+router.post(
+  '/',
+  authenticate,
+  authorize('BUILDER', 'ADMIN'),
+  agentController.createAgent
+);
 
-// Protected routes - require authentication
-router.post('/', authenticate, authorize('BUILDER', 'ADMIN'), async (req, res) => {
-  res.json({ message: 'Create new agent - TODO' });
-});
+/**
+ * @route   PUT /api/v1/agents/:agentId
+ * @desc    Update an agent
+ * @access  Private - BUILDER/ADMIN (owner)
+ */
+router.put(
+  '/:agentId',
+  authenticate,
+  authorize('BUILDER', 'ADMIN'),
+  agentController.updateAgent
+);
 
-router.put('/:agentId', authenticate, authorize('BUILDER', 'ADMIN'), async (req, res) => {
-  res.json({ message: 'Update agent - TODO' });
-});
+/**
+ * @route   DELETE /api/v1/agents/:agentId
+ * @desc    Delete an agent
+ * @access  Private - BUILDER/ADMIN (owner)
+ */
+router.delete(
+  '/:agentId',
+  authenticate,
+  authorize('BUILDER', 'ADMIN'),
+  agentController.deleteAgent
+);
 
-router.delete('/:agentId', authenticate, authorize('BUILDER', 'ADMIN'), async (req, res) => {
-  res.json({ message: 'Delete agent - TODO' });
-});
+/**
+ * @route   POST /api/v1/agents/:agentId/publish
+ * @desc    Publish an agent to marketplace
+ * @access  Private - BUILDER/ADMIN (owner)
+ */
+router.post(
+  '/:agentId/publish',
+  authenticate,
+  authorize('BUILDER', 'ADMIN'),
+  agentController.publishAgent
+);
 
-router.post('/:agentId/publish', authenticate, authorize('BUILDER', 'ADMIN'), async (req, res) => {
-  res.json({ message: 'Publish agent to marketplace - TODO' });
-});
+/**
+ * @route   POST /api/v1/agents/:agentId/chat
+ * @desc    Chat with an agent
+ * @access  Public (rate limited)
+ */
+router.post('/:agentId/chat', chatLimiter, agentController.chat);
 
-router.post('/:agentId/chat', authenticate, async (req, res) => {
-  res.json({ message: 'Chat with agent - TODO' });
-});
-
-router.post('/:agentId/reviews', authenticate, async (req, res) => {
-  res.json({ message: 'Submit agent review - TODO' });
-});
+/**
+ * @route   POST /api/v1/agents/:agentId/reviews
+ * @desc    Add a review to an agent
+ * @access  Private
+ */
+router.post('/:agentId/reviews', authenticate, agentController.addReview);
 
 export default router;
