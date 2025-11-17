@@ -1,0 +1,449 @@
+// Toomti AI Agent Platform - Database Schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================================
+// USERS & AUTHENTICATION
+// ============================================================================
+
+enum UserRole {
+  CLIENT        // Businesses using agents
+  BUILDER       // Agent creators
+  ADMIN         // Platform administrators
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+  PENDING_VERIFICATION
+}
+
+model User {
+  id                String      @id @default(uuid())
+  email             String      @unique
+  password          String
+  firstName         String
+  lastName          String
+  phone             String?
+  country           String      @default("NG") // ISO country code
+  language          String      @default("en") // Preferred language
+  role              UserRole    @default(CLIENT)
+  status            UserStatus  @default(PENDING_VERIFICATION)
+  emailVerified     Boolean     @default(false)
+  phoneVerified     Boolean     @default(false)
+  avatar            String?
+  bio               String?
+  company           String?
+  companySize       String?     // "1-10", "11-50", "51-200", "201+"
+  industry          String?
+
+  // Relationships
+  agents            Agent[]
+  deployments       Deployment[]
+  reviews           Review[]
+  payments          Payment[]
+  apiKeys           ApiKey[]
+  integrations      Integration[]
+  analytics         Analytics[]
+
+  // Metadata
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+  lastLoginAt       DateTime?
+
+  @@index([email])
+  @@index([role, status])
+  @@map("users")
+}
+
+model ApiKey {
+  id          String    @id @default(uuid())
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name        String
+  key         String    @unique
+  lastUsedAt  DateTime?
+  expiresAt   DateTime?
+  isActive    Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+
+  @@index([userId])
+  @@index([key])
+  @@map("api_keys")
+}
+
+// ============================================================================
+// AGENTS
+// ============================================================================
+
+enum AgentStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+  SUSPENDED
+}
+
+enum AgentCategory {
+  AGRICULTURE
+  AUTOMOTIVE
+  EDUCATION
+  FINANCE
+  HEALTHCARE
+  HOSPITALITY
+  LOGISTICS
+  REAL_ESTATE
+  RETAIL
+  TELECOMMUNICATIONS
+  GOVERNMENT
+  OTHER
+}
+
+enum PricingModel {
+  FREE
+  PAY_PER_USE
+  SUBSCRIPTION
+  ENTERPRISE
+}
+
+model Agent {
+  id                String          @id @default(uuid())
+
+  // Basic Info
+  name              String
+  slug              String          @unique
+  description       String
+  longDescription   String?
+  category          AgentCategory
+  tags              String[]
+  icon              String?
+  coverImage        String?
+
+  // Creator
+  creatorId         String
+  creator           User            @relation(fields: [creatorId], references: [id], onDelete: Cascade)
+
+  // Status & Visibility
+  status            AgentStatus     @default(DRAFT)
+  isVerified        Boolean         @default(false) // Platform verified
+  isFeatured        Boolean         @default(false)
+
+  // Configuration
+  configuration     Json            // Agent settings, prompts, behaviors
+  capabilities      String[]        // e.g., ["chat", "voice", "email", "sms"]
+  languages         String[]        @default(["en"])
+
+  // Pricing
+  pricingModel      PricingModel    @default(FREE)
+  pricePerUse       Float?          // In cents/kobo
+  subscriptionPrice Float?          // Monthly price in cents/kobo
+  revenueShare      Float           @default(70) // % creator gets
+
+  // Performance Metrics
+  totalDeployments  Int             @default(0)
+  totalInteractions Int             @default(0)
+  averageRating     Float?
+  totalReviews      Int             @default(0)
+  totalRevenue      Float           @default(0)
+
+  // Relationships
+  deployments       Deployment[]
+  reviews           Review[]
+  versions          AgentVersion[]
+  integrations      AgentIntegration[]
+
+  // Metadata
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+  publishedAt       DateTime?
+
+  @@index([creatorId])
+  @@index([status, category])
+  @@index([slug])
+  @@map("agents")
+}
+
+model AgentVersion {
+  id              String    @id @default(uuid())
+  agentId         String
+  agent           Agent     @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  version         String    // Semantic versioning
+  configuration   Json
+  changelog       String?
+  isActive        Boolean   @default(false)
+  createdAt       DateTime  @default(now())
+
+  @@index([agentId])
+  @@map("agent_versions")
+}
+
+model AgentIntegration {
+  id              String    @id @default(uuid())
+  agentId         String
+  agent           Agent     @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  integrationType String    // "whatsapp", "sms", "email", "webhook", "sheets", etc.
+  configuration   Json
+  isEnabled       Boolean   @default(true)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([agentId])
+  @@map("agent_integrations")
+}
+
+// ============================================================================
+// DEPLOYMENTS
+// ============================================================================
+
+enum DeploymentStatus {
+  ACTIVE
+  PAUSED
+  STOPPED
+  ERROR
+}
+
+model Deployment {
+  id                String            @id @default(uuid())
+
+  // Relations
+  userId            String
+  user              User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  agentId           String
+  agent             Agent             @relation(fields: [agentId], references: [id], onDelete: Cascade)
+
+  // Configuration
+  name              String
+  status            DeploymentStatus  @default(ACTIVE)
+  configuration     Json              // Custom settings for this deployment
+
+  // Usage & Limits
+  totalInteractions Int               @default(0)
+  monthlyLimit      Int?              // Max interactions per month
+  currentMonthUsage Int               @default(0)
+
+  // Billing
+  isActive          Boolean           @default(true)
+
+  // Relationships
+  conversations     Conversation[]
+
+  // Metadata
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+  lastUsedAt        DateTime?
+
+  @@index([userId])
+  @@index([agentId])
+  @@index([status])
+  @@map("deployments")
+}
+
+// ============================================================================
+// CONVERSATIONS & MESSAGES
+// ============================================================================
+
+model Conversation {
+  id              String    @id @default(uuid())
+  deploymentId    String
+  deployment      Deployment @relation(fields: [deploymentId], references: [id], onDelete: Cascade)
+
+  externalUserId  String?   // End-user identifier (phone, email, etc.)
+  channel         String    // "web", "whatsapp", "sms", "api"
+  metadata        Json?
+
+  messages        Message[]
+
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([deploymentId])
+  @@index([externalUserId])
+  @@map("conversations")
+}
+
+model Message {
+  id              String        @id @default(uuid())
+  conversationId  String
+  conversation    Conversation  @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  role            String        // "user", "assistant", "system"
+  content         String
+  metadata        Json?         // Attachments, rich media, etc.
+
+  tokensUsed      Int?
+  latencyMs       Int?
+
+  createdAt       DateTime      @default(now())
+
+  @@index([conversationId])
+  @@index([createdAt])
+  @@map("messages")
+}
+
+// ============================================================================
+// REVIEWS & RATINGS
+// ============================================================================
+
+model Review {
+  id          String    @id @default(uuid())
+  agentId     String
+  agent       Agent     @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  rating      Int       // 1-5 stars
+  title       String?
+  comment     String?
+  isVerified  Boolean   @default(false) // Verified purchase
+
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@unique([agentId, userId])
+  @@index([agentId])
+  @@map("reviews")
+}
+
+// ============================================================================
+// PAYMENTS & BILLING
+// ============================================================================
+
+enum PaymentStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+  REFUNDED
+}
+
+enum PaymentProvider {
+  FLUTTERWAVE
+  STRIPE
+  PAYSTACK
+}
+
+model Payment {
+  id                String          @id @default(uuid())
+  userId            String
+  user              User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  amount            Float           // In cents/kobo
+  currency          String          @default("NGN")
+  status            PaymentStatus   @default(PENDING)
+  provider          PaymentProvider
+  providerTxnId     String?         // External transaction ID
+
+  description       String
+  metadata          Json?
+
+  agentId           String?         // If payment is for a specific agent
+
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+
+  @@index([userId])
+  @@index([status])
+  @@map("payments")
+}
+
+model Subscription {
+  id              String    @id @default(uuid())
+  userId          String
+  agentId         String
+  planType        String    // "monthly", "yearly"
+  amount          Float
+  currency        String    @default("NGN")
+  status          String    // "active", "cancelled", "expired"
+  currentPeriodStart DateTime
+  currentPeriodEnd   DateTime
+  cancelAtPeriodEnd  Boolean @default(false)
+
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([userId])
+  @@index([agentId])
+  @@map("subscriptions")
+}
+
+// ============================================================================
+// INTEGRATIONS
+// ============================================================================
+
+enum IntegrationType {
+  WHATSAPP
+  SMS
+  EMAIL
+  WEBHOOK
+  GOOGLE_SHEETS
+  DATABASE
+  API
+  SLACK
+  ZAPIER
+}
+
+model Integration {
+  id              String          @id @default(uuid())
+  userId          String
+  user            User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  type            IntegrationType
+  name            String
+  configuration   Json            // Credentials, endpoints, etc.
+  isActive        Boolean         @default(true)
+  lastSyncAt      DateTime?
+
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  @@index([userId])
+  @@map("integrations")
+}
+
+// ============================================================================
+// ANALYTICS
+// ============================================================================
+
+model Analytics {
+  id              String    @id @default(uuid())
+  userId          String
+  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  date            DateTime  @db.Date
+  metric          String    // "interactions", "revenue", "new_users", etc.
+  value           Float
+  metadata        Json?
+
+  createdAt       DateTime  @default(now())
+
+  @@unique([userId, date, metric])
+  @@index([userId, date])
+  @@index([metric])
+  @@map("analytics")
+}
+
+// ============================================================================
+// SYSTEM LOGS
+// ============================================================================
+
+model AuditLog {
+  id          String    @id @default(uuid())
+  userId      String?
+  action      String    // "create_agent", "deploy_agent", "payment", etc.
+  entityType  String?   // "agent", "deployment", "payment"
+  entityId    String?
+  metadata    Json?
+  ipAddress   String?
+  userAgent   String?
+  createdAt   DateTime  @default(now())
+
+  @@index([userId])
+  @@index([action])
+  @@index([createdAt])
+  @@map("audit_logs")
+}

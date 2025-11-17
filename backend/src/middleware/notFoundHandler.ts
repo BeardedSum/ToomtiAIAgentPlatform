@@ -1,0 +1,10 @@
+import { Request, Response } from 'express';
+
+export const notFoundHandler = (req: Request, res: Response): void => {
+  res.status(404).json({
+    status: 'error',
+    statusCode: 404,
+    message: `Route ${req.method} ${req.url} not found`,
+    suggestion: 'Please check the API documentation at /api/docs',
+  });
+};
